@@ -1,0 +1,52 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #101214;
+  --bg-raised: #171b20;
+  --bg-inset: #0c0e10;
+  --line: #2c343e;
+  --text: #e7edf2;
+  --muted: #93a0ad;
+  --emerald: #3ddc97;
+  --amber: #e0a100;
+  --crimson: #e23d4a;
+  --ice: #d5dee8;
+}
+
+@theme inline {
+  --color-background: var(--bg);
+  --color-foreground: var(--text);
+  --font-sans: var(--font-newsreader);
+  --font-mono: var(--font-plex);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100%;
+}
+
+body {
+  font-family: var(--font-newsreader), "Iowan Old Style", Georgia, serif;
+}
+
+button,
+input,
+select {
+  font: inherit;
+}
+
+.mono {
+  font-family: var(--font-plex), ui-monospace, monospace;
+}
+
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
