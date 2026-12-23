@@ -60,7 +60,7 @@ export function FalseLiftApp({
         <div>
           <h1 className="text-5xl leading-none tracking-tight md:text-7xl">FalseLift</h1>
           <p className="mt-4 max-w-3xl text-2xl leading-snug text-[var(--ice)] italic md:text-3xl">
-            My AI analyst found a lift. Sentry found the 30 tests it didn&apos;t mention.
+            My AI analyst found a lift. Sentry found the 49 tests it didn&apos;t mention.
           </p>
         </div>
         <p className="max-w-3xl text-lg leading-relaxed text-[var(--muted)]">

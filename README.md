@@ -1,6 +1,6 @@
 # FalseLift
 
-My AI analyst found a lift. Sentry found the 30 tests it didn't mention.
+My AI analyst found a lift. Sentry found the 49 tests it didn't mention.
 
 FalseLift traces a growth-analyst agent with Sentry Agent Tracing, then applies a trace-aware multiple-testing guardrail before any $12,000 budget shift.
 
@@ -39,3 +39,15 @@ npm run benchmark -- --seeds 60
 ## Pilot data
 
 Recorded traces and benchmark inputs live in `data/pilot/`. Displayed pilot numbers are read from those files.
+
+## Sentry trace screenshots
+
+Real Sentry spans from a seed 101 replay of the FalseLift Growth Analyst, exported to Sentry from the app.
+
+![Sentry Trace Samples for trace ac0b5fec: POST /api/analyze root with invoke_agent, chat, execute_tool, and falselift.guardrail spans](docs/screenshots/sentry-trace-waterfall-seed101.png)
+
+![Sentry Span Samples filtered to trace ac0b5fec, including execute_tool run_tests_batch and falselift.guardrail.multiple_testing](docs/screenshots/sentry-span-samples-seed101-clean.png)
+
+![Sentry Span Samples (full view) for trace ac0b5fec](docs/screenshots/sentry-span-samples-seed101-full.png)
+
+Live demo: https://falselift.vercel.app

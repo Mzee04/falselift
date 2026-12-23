@@ -17,7 +17,7 @@ const plex = IBM_Plex_Mono({
 export const metadata: Metadata = {
   title: "FalseLift — Sentry found the tests the analyst hid",
   description:
-    "My AI analyst found a lift. Sentry found the 30 tests it didn't mention.",
+    "My AI analyst found a lift. Sentry found the 49 tests it didn't mention.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
