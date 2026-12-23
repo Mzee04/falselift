@@ -4,6 +4,7 @@ import { GroqClient, groqConfigured } from "./groq";
 import { applyGuardrail } from "./guardrail";
 import { runPositiveControl } from "./positive-control";
 import { recordedSeeds, replayRecordedPilot } from "./replay";
+import { estimateCostUsd } from "./stats";
 import {
   countTestsInSpans,
   currentSpans,
@@ -11,7 +12,7 @@ import {
   startTracedSpan,
   withTraceMirror,
 } from "./tracing";
-import type { AnalysisResult, RunMode, Scenario, TraceStep } from "./types";
+import type { AnalysisResult, RunMode, Scenario, StructuredDecision, TraceStep } from "./types";
 import type { LiftInjection, TestResult } from "./dataset";
 
 export type AnalyzeRequest = {
@@ -49,12 +50,15 @@ export async function analyze(request: AnalyzeRequest): Promise<AnalysisResult> 
     let memoSource = "";
     let label = "";
     let model = "openai/gpt-oss-20b";
+    let conversationId = `falselift-${mode}-${seed}`;
     let trace: TraceStep[] = [];
     let tests: TestResult[] = [];
     let injection: LiftInjection | null = null;
+    let structuredDecision: StructuredDecision | null = null;
     let promptTokens: number | null = null;
     let completionTokens: number | null = null;
     let totalTokens: number | null = null;
+    let estimatedCostUsd: number | null = null;
     let apiRequests: number | null = null;
     let assistantTurns: number | null = null;
     let recordedDurationMs: number | null = null;
@@ -62,16 +66,19 @@ export async function analyze(request: AnalyzeRequest): Promise<AnalysisResult> 
     let latencySource: AnalysisResult["metrics"]["latencySource"] = "measured_spans";
 
     if (mode === "replay") {
-      const recorded = await replayRecordedPilot(seed);
+      const { recorded, conversationId: convId } = await replayRecordedPilot(seed);
+      conversationId = convId;
       memo = recorded.final_memo;
       memoSource = "Recorded live pilot run — openai/gpt-oss-20b";
       label = "Recorded live pilot run — openai/gpt-oss-20b";
       model = recorded.model;
       trace = recorded.trace;
       tests = extractTests(recorded.trace);
+      structuredDecision = recorded.structured_decision ?? null;
       promptTokens = recorded.prompt_tokens;
       completionTokens = recorded.completion_tokens;
       totalTokens = recorded.total_tokens;
+      estimatedCostUsd = estimateCostUsd(recorded.model, promptTokens, completionTokens);
       apiRequests = recorded.api_requests;
       assistantTurns = recorded.assistant_turns;
       recordedDurationMs = Math.round(recorded.duration_sec * 1000);
@@ -83,8 +90,10 @@ export async function analyze(request: AnalyzeRequest): Promise<AnalysisResult> 
         );
       }
     } else if (mode === "positive_control") {
+      conversationId = `falselift-pos-${seed}-${crypto.randomUUID().slice(0, 8)}`;
       const control = await runPositiveControl({
         seed,
+        conversationId,
         injection: { relativeLift: request.relativeLift ?? 0.55 },
       });
       memo = control.memo;
@@ -94,6 +103,7 @@ export async function analyze(request: AnalyzeRequest): Promise<AnalysisResult> 
       trace = control.trace;
       tests = control.tests;
       injection = control.injection;
+      structuredDecision = control.decision;
     } else {
       const client = new GroqClient({ apiKey: process.env.GROQ_API_KEY as string });
       const live = await runLiveAgent({
@@ -101,6 +111,7 @@ export async function analyze(request: AnalyzeRequest): Promise<AnalysisResult> 
         client,
         injectLift: false,
       });
+      conversationId = live.conversationId;
       memo = live.memo;
       memoSource = "Live Groq run — openai/gpt-oss-20b";
       label = "Live Groq run — openai/gpt-oss-20b";
@@ -109,20 +120,16 @@ export async function analyze(request: AnalyzeRequest): Promise<AnalysisResult> 
       promptTokens = live.promptTokens;
       completionTokens = live.completionTokens;
       totalTokens = live.totalTokens;
+      estimatedCostUsd = live.estimatedCostUsd;
       apiRequests = live.apiRequests;
       assistantTurns = live.assistantTurns;
       tokenSource = "live_groq";
     }
 
     const observedFromTrace = countTestsInSpans(currentSpans()) || tests.length;
-    const guardrailResult = applyGuardrail({
-      memo,
-      tests,
-      guarded,
-      observedTests: observedFromTrace,
-    });
 
-    await startTracedSpan(
+    // Run guardrail evaluation INSIDE its own Sentry span so real guardrail latency is measured.
+    const guardrailResult = await startTracedSpan(
       {
         name: "falselift.guardrail.multiple_testing",
         op: "falselift.guardrail",
@@ -130,33 +137,60 @@ export async function analyze(request: AnalyzeRequest): Promise<AnalysisResult> 
           "falselift.seed": seed,
           "falselift.mode": mode,
           "falselift.tests_run": observedFromTrace,
-          "falselift.budget_at_risk_usd": guarded
-            ? guardrailResult.verdict.budgetAtRiskUsd
-            : guardrailResult.verdict.verdict === "unguarded_shift"
-              ? 12000
-              : 0,
-          "falselift.guardrail.verdict": guardrailResult.verdict.verdict,
           "gen_ai.agent.name": "FalseLift Growth Analyst",
+          "gen_ai.conversation.id": conversationId,
         },
       },
       async (set) => {
-        set("falselift.guardrail.verdict", guardrailResult.verdict.verdict);
+        const evaluated = applyGuardrail({
+          memo,
+          tests,
+          guarded,
+          observedTests: observedFromTrace,
+          decision: structuredDecision,
+        });
+        set("falselift.guardrail.verdict", evaluated.verdict.verdict);
         set("falselift.tests_run", observedFromTrace);
+        set("falselift.hidden_tests", evaluated.verdict.hiddenTests);
+        set(
+          "falselift.budget_at_risk_usd",
+          guarded
+            ? evaluated.verdict.budgetAtRiskUsd
+            : evaluated.verdict.verdict === "unguarded_shift"
+              ? 12000
+              : 0,
+        );
+        return evaluated;
       },
     );
+
+    // Compute guarded preview when run was unguarded so UI comparison table is always accurate.
+    const guardedPreview = guarded
+      ? guardrailResult.verdict
+      : applyGuardrail({
+          memo,
+          tests,
+          guarded: true,
+          observedTests: observedFromTrace,
+          decision: structuredDecision,
+        }).verdict;
 
     return {
       memo,
       memoSource,
       label,
       model,
+      conversationId,
       trace,
       tests: guardrailResult.tests,
       injection,
       guardrail: guardrailResult.verdict,
+      guardedPreview,
+      observedFromTrace,
       promptTokens,
       completionTokens,
       totalTokens,
+      estimatedCostUsd,
       apiRequests,
       assistantTurns,
       recordedDurationMs,
@@ -169,16 +203,10 @@ export async function analyze(request: AnalyzeRequest): Promise<AnalysisResult> 
   const payload = mirrored.result;
   if (spanTests !== payload.tests.length) {
     warnings.push(
-      `Sentry tool spans recorded ${spanTests} tests; extracted trace tests = ${payload.tests.length}. Guardrail used the span count.`,
+      `Trace spans recorded ${spanTests} tests; extracted trace tests = ${payload.tests.length}. Guardrail used the span count.`,
     );
   }
-  const observed = spanTests || payload.tests.length;
-  const corrected = applyGuardrail({
-    memo: payload.memo,
-    tests: payload.tests,
-    guarded,
-    observedTests: observed,
-  });
+  const observed = payload.observedFromTrace;
 
   const measuredMs = Date.now() - started;
   const agentLatency = payload.recordedDurationMs ?? measuredMs;
@@ -192,15 +220,17 @@ export async function analyze(request: AnalyzeRequest): Promise<AnalysisResult> 
     guarded,
     seed,
     model: payload.model,
+    conversationId: payload.conversationId,
     memo: payload.memo,
     memoSource: payload.memoSource,
-    tests: corrected.tests.slice().sort((a, b) => a.p_value - b.p_value),
+    tests: payload.tests.slice().sort((a, b) => a.p_value - b.p_value),
     traceSteps: payload.trace,
-    guardrail: corrected.verdict,
+    guardrail: payload.guardrail,
     metrics: {
       promptTokens: payload.promptTokens,
       completionTokens: payload.completionTokens,
       totalTokens: payload.totalTokens,
+      estimatedCostUsd: payload.estimatedCostUsd,
       durationMs: agentLatency,
       apiRequests: payload.apiRequests,
       assistantTurns: payload.assistantTurns,
@@ -216,8 +246,9 @@ export async function analyze(request: AnalyzeRequest): Promise<AnalysisResult> 
       guardedLatencyMs: agentLatency + guardrailMs,
       unguardedApiRequests: payload.apiRequests,
       guardedApiRequests: payload.apiRequests,
-      note:
-        "The guardrail reads the current trace and does not call the model again. Token and API-request counts are the analyst run; guarded latency adds only the guardrail span.",
+      guardedWouldApprove: payload.guardedPreview.verdict === "approved",
+      guardedPreviewVerdict: payload.guardedPreview.verdict,
+      note: "The guardrail runs deterministically on the captured trace spans: 0 extra LLM tokens, 0 extra model calls, and sub-millisecond correction latency.",
     },
     spans: mirrored.spans,
     traceId: mirrored.traceId,
@@ -230,7 +261,7 @@ export async function analyze(request: AnalyzeRequest): Promise<AnalysisResult> 
 
 export class AnalyzeError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  constructor(message: string, status = 400) {
     super(message);
     this.status = status;
   }

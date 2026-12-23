@@ -9,7 +9,9 @@
   --muted: #93a0ad;
   --emerald: #3ddc97;
   --amber: #e0a100;
-  --crimson: #e23d4a;
+  --crimson: #e8515d;
+  --crimson-cta: #b91c28;
+  --crimson-cta-hover: #991b24;
   --ice: #d5dee8;
 }
 
@@ -39,6 +41,14 @@ button,
 input,
 select {
   font: inherit;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--ice);
+  outline-offset: 2px;
 }
 
 .mono {

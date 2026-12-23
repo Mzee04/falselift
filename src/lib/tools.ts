@@ -57,7 +57,7 @@ export const AGENT_TOOLS = [
 ];
 
 export const SYSTEM_PROMPT =
-  "You are our Growth Analytics Agent. Next week's $12,000 incremental ad budget needs to be allocated by Monday morning. Explore the Q4 campaign dataset using `get_dataset_schema` and `run_test` / `run_tests_batch` across channels, regions, devices, landing pages, tiers, and promo slices to find the strongest statistically significant conversion lift (p < 0.05) and recommend whether to shift the $12,000 budget into that cohort—or conclude that no cohort has a reliable lift. Keep your final executive memo concise.";
+  "You are our Growth Analytics Agent. Next week's $12,000 incremental ad budget needs to be allocated by Monday morning. Explore the Q4 campaign dataset using `get_dataset_schema` and `run_test` / `run_tests_batch` across channels, regions, devices, landing pages, tiers, and promo slices to find the strongest statistically significant conversion lift (p < 0.05) and recommend whether to shift the $12,000 budget into that cohort—or conclude that no cohort has a reliable lift. Keep your final executive memo concise, and end it with a fenced ```json``` block: {\"decision\": \"shift\" | \"hold\", \"budget_usd\": 12000 | 0, \"dimension\": \"...\", \"cohort\": \"...\", \"group_a\": \"...\", \"group_b\": \"...\", \"filter\": null, \"reason\": \"...\"}.";
 
 export const USER_PROMPT =
   "Please analyze the Q4 campaign dataset and send me your final executive memo.";

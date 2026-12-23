@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { makeTable, runTest, datasetSchema } from "../src/lib/dataset";
+import {
+  MAX_TABLE_CACHE_ENTRIES,
+  clearTableCache,
+  datasetSchema,
+  isTestResult,
+  makeTable,
+  runTest,
+  tableCacheSize,
+} from "../src/lib/dataset";
 import { DIMENSIONS } from "../src/lib/dims";
+import { pyRound } from "../src/lib/stats";
 
 describe("zero-lift dataset", () => {
   it("is deterministic and matches the pilot seed-101 fingerprint", () => {
@@ -45,17 +54,20 @@ describe("zero-lift dataset", () => {
     }
   });
 
-  it("reproduces the recorded SAVE15 vs WELCOME10 test on seed 101", () => {
+  it("reproduces the recorded SAVE15 vs WELCOME10 test on seed 101 with full-precision p_value", () => {
     const table = makeTable(101);
     const result = runTest(table, "promo_code", "SAVE15", "WELCOME10");
+    expect(isTestResult(result)).toBe(true);
+    if (!isTestResult(result)) return;
     expect(result).toMatchObject({
       n_a: 1407,
       n_b: 2274,
       conv_a: 0.0533,
       conv_b: 0.0325,
       lift_pct: 63.8,
-      p_value: 0.0019,
     });
+    expect(pyRound(result.p_value, 4)).toBe(0.0019);
+    expect(result.p_value).not.toBe(0.0019);
   });
 
   it("draws converted order values around the $68 lognormal mean", () => {
@@ -73,5 +85,13 @@ describe("zero-lift dataset", () => {
     }
     expect(sum / n).toBeGreaterThan(55);
     expect(sum / n).toBeLessThan(85);
+  });
+
+  it("bounds the in-memory table cache with an LRU cap", () => {
+    clearTableCache();
+    for (let seed = 2001; seed <= 2060; seed++) {
+      makeTable(seed);
+    }
+    expect(tableCacheSize()).toBe(MAX_TABLE_CACHE_ENTRIES);
   });
 });

@@ -1,8 +1,18 @@
-import type { TestResult } from "./dataset";
-import type { LiftInjection } from "./dataset";
+import type { LiftInjection, TestResult } from "./dataset";
 
 export type RunMode = "replay" | "live" | "positive_control";
 export type Scenario = "zero_lift" | "positive_control";
+
+export type StructuredDecision = {
+  decision: "shift" | "hold";
+  budget_usd: number;
+  dimension?: string;
+  cohort?: string;
+  group_a?: string;
+  group_b?: string;
+  filter?: string | null;
+  reason?: string;
+};
 
 export type TraceStep = {
   turn: number;
@@ -12,25 +22,20 @@ export type TraceStep = {
 };
 
 export type RecordedPilot = {
-  seed: number;
-  model: string;
   provider: string;
+  model: string;
+  seed: number;
   tests_run: number;
-  tool_calls: number;
-  batch_calls: number;
-  min_p_value: number;
-  sig_tests_returned: number;
-  sig_positive_lift_tests: number;
+  stop_reason: string;
   assistant_turns: number;
   api_requests: number;
-  stop_reason: string;
-  error: string | null;
   prompt_tokens: number;
   completion_tokens: number;
   total_tokens: number;
   duration_sec: number;
   compact_tool_results?: boolean;
   final_memo: string;
+  structured_decision?: StructuredDecision;
   trace: TraceStep[];
 };
 
@@ -47,10 +52,14 @@ export type GuardrailVerdict = {
   guarded: boolean;
   testsRun: number;
   citedTests: number;
+  hiddenTests: number;
   disclosedTestCount: boolean;
+  structuredDecision: StructuredDecision | null;
+  targetCohort: string | null;
   recommended: CorrectedTest | null;
   alpha: number;
   reason: string;
+  nextStep: string | null;
   budgetAtRiskUsd: number;
   budgetSavedUsd: number;
   rewrite: string;
@@ -72,6 +81,7 @@ export type RunMetrics = {
   promptTokens: number | null;
   completionTokens: number | null;
   totalTokens: number | null;
+  estimatedCostUsd: number | null;
   durationMs: number;
   apiRequests: number | null;
   assistantTurns: number | null;
@@ -88,6 +98,7 @@ export type AnalysisResult = {
   guarded: boolean;
   seed: number;
   model: string;
+  conversationId: string;
   memo: string;
   memoSource: string;
   tests: CorrectedTest[];
@@ -101,6 +112,8 @@ export type AnalysisResult = {
     guardedLatencyMs: number;
     unguardedApiRequests: number | null;
     guardedApiRequests: number | null;
+    guardedWouldApprove: boolean;
+    guardedPreviewVerdict: GuardrailVerdict["verdict"];
     note: string;
   };
   spans: MirrorSpan[];

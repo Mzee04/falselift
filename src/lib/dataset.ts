@@ -42,11 +42,39 @@ export type TestResult = {
 
 export type TestError = { error: string };
 
+export const MAX_TABLE_CACHE_ENTRIES = 32;
 const tableCache = new Map<string, SessionTable>();
+
+export function tableCacheSize(): number {
+  return tableCache.size;
+}
+
+export function clearTableCache(): void {
+  tableCache.clear();
+}
 
 function cacheKey(seed: number, injection: LiftInjection | null): string {
   if (!injection) return `${seed}:null`;
   return `${seed}:${injection.dimension}:${injection.value}:${injection.relativeLift}`;
+}
+
+function cacheGet(key: string): SessionTable | undefined {
+  const existing = tableCache.get(key);
+  if (!existing) return undefined;
+  // Refresh LRU recency
+  tableCache.delete(key);
+  tableCache.set(key, existing);
+  return existing;
+}
+
+function cacheSet(key: string, table: SessionTable): void {
+  if (tableCache.has(key)) {
+    tableCache.delete(key);
+  } else if (tableCache.size >= MAX_TABLE_CACHE_ENTRIES) {
+    const oldest = tableCache.keys().next().value;
+    if (oldest !== undefined) tableCache.delete(oldest);
+  }
+  tableCache.set(key, table);
 }
 
 export function makeTable(
@@ -61,7 +89,7 @@ export function makeTable(
       }
     : null;
   const key = cacheKey(seed, injection);
-  const cached = tableCache.get(key);
+  const cached = cacheGet(key);
   if (cached) return cached;
 
   const rng = createRng(seed);
@@ -110,7 +138,7 @@ export function makeTable(
     orderValue,
     injection,
   };
-  tableCache.set(key, table);
+  cacheSet(key, table);
   return table;
 }
 
@@ -189,14 +217,9 @@ export function runTest(
     conv_b: pyRound(tested.p2, 4),
     lift_pct: tested.p2 > 0 ? pyRound((tested.p1 / tested.p2 - 1) * 100, 2) : null,
     z_stat: pyRound(tested.z, 3),
-    p_value: reportP(tested.pValue),
+    // Keep full-precision p-value internally; round/format only at display time.
+    p_value: tested.pValue,
   };
-}
-
-function reportP(pValue: number): number {
-  const rounded = pyRound(pValue, 4);
-  if (rounded === 0 && pValue > 0) return Number(pValue.toPrecision(3));
-  return rounded;
 }
 
 export function isTestResult(value: unknown): value is TestResult {

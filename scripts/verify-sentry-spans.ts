@@ -7,6 +7,8 @@ import { analyze } from "../src/lib/analyze";
 const REQUIRED = [
   "gen_ai.operation.name",
   "gen_ai.request.model",
+  "gen_ai.conversation.id",
+  "gen_ai.input.messages",
   "gen_ai.usage.input_tokens",
   "gen_ai.usage.output_tokens",
   "gen_ai.usage.total_tokens",
@@ -17,6 +19,13 @@ const REQUIRED = [
   "falselift.guardrail.verdict",
   "falselift.budget_at_risk_usd",
   "falselift.mode",
+  "falselift.cost_usd",
+  "test.dimension",
+  "test.group_a",
+  "test.group_b",
+  "test.p_value",
+  "test.lift_pct",
+  "test.significant_raw",
 ];
 
 async function main() {
@@ -85,7 +94,13 @@ async function main() {
     process.exit(1);
   }
   const ops = new Set(spans.map((span) => span.op));
-  for (const op of ["gen_ai.invoke_agent", "gen_ai.chat", "gen_ai.execute_tool", "falselift.guardrail"]) {
+  for (const op of [
+    "gen_ai.invoke_agent",
+    "gen_ai.chat",
+    "gen_ai.execute_tool",
+    "falselift.hypothesis_test",
+    "falselift.guardrail",
+  ]) {
     if (!ops.has(op)) {
       console.error("Missing span op:", op);
       process.exit(1);

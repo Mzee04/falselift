@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import * as Sentry from "@sentry/nextjs";
+import type { TestResult } from "./dataset";
 import type { MirrorSpan } from "./types";
 
 type SpanAttribute = string | number | boolean;
@@ -134,15 +135,53 @@ export async function startTracedSpan<T>(
   }
 }
 
+/**
+ * Emits one Sentry child span per statistical hypothesis test so each individual
+ * test (dimension, cohorts, p-value, lift, raw significance) is visible in the trace waterfall.
+ */
+export async function emitHypothesisTestSpans(
+  tests: TestResult[],
+  meta: {
+    seed: number;
+    mode: string;
+    agentName: string;
+    conversationId: string;
+  },
+): Promise<void> {
+  for (const test of tests) {
+    const flt = test.filter ? ` [${test.filter}]` : "";
+    await startTracedSpan(
+      {
+        name: `hypothesis_test ${test.dimension}${flt}: ${test.group_a} vs ${test.group_b}`,
+        op: "falselift.hypothesis_test",
+        attributes: {
+          "gen_ai.agent.name": meta.agentName,
+          "gen_ai.conversation.id": meta.conversationId,
+          "falselift.seed": meta.seed,
+          "falselift.mode": meta.mode,
+          "test.dimension": test.dimension,
+          "test.group_a": test.group_a,
+          "test.group_b": test.group_b,
+          "test.filter": test.filter ?? "none",
+          "test.p_value": test.p_value,
+          "test.lift_pct": test.lift_pct ?? 0,
+          "test.significant_raw": test.p_value < 0.05,
+        },
+      },
+      async () => undefined,
+    );
+  }
+}
+
 export function countTestsInSpans(spans: MirrorSpan[]): number {
+  const childTests = spans.filter((span) => span.op === "falselift.hypothesis_test").length;
+  if (childTests > 0) return childTests;
+
   let total = 0;
   for (const span of spans) {
     if (span.op !== "gen_ai.execute_tool") continue;
     const tool = span.attributes["gen_ai.tool.name"];
-    if (tool === "run_test") {
-      const n = span.attributes["falselift.tests_run"];
-      total += typeof n === "number" ? n : 0;
-    } else if (tool === "run_tests_batch") {
+    if (tool === "run_test" || tool === "run_tests_batch") {
       const n = span.attributes["falselift.tests_run"];
       total += typeof n === "number" ? n : 0;
     }
